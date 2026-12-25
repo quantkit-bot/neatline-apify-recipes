@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "apify-neatline": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@apify/actors-mcp-server@0.25.3",
+        "--tools",
+        "neatline/ats-jobs-ai-extractor,neatline/podcast-rss-ai-pack",
+        "--telemetry-enabled=false"
+      ],
+      "env": {
+        "APIFY_TOKEN": "${APIFY_TOKEN}"
+      }
+    }
+  }
+}
