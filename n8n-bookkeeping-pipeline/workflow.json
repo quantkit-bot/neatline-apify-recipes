@@ -1,0 +1,366 @@
+{
+  "name": "Neatline bookkeeping: invoices and statements to Xero or QBO CSV",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Neatline bookkeeping pipeline\n1. Create a **Header Auth** credential: name `Authorization`, value `Bearer <your Apify token>`.\n2. Select it in the four HTTP Request nodes.\n3. Edit the links in **Configure jobs** and run.\n\nAI extraction sends scanned or unreadable files to Google Vertex AI. Runs are billed by Apify per event.",
+        "width": 460,
+        "height": 240
+      },
+      "id": "622728f1-83ac-5f99-a9f0-ecf2e24f9f7a",
+      "name": "Sticky note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -220
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "5b5d6a86-5d70-5682-beb6-244da1aeda27",
+      "name": "Run manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Edit these four values, then run the workflow.\nconst invoiceUrls = ['https://slicedinvoices.com/pdf/wordpress-pdf-invoice-plugin-sample.pdf']; // public links to invoices or receipts\nconst statementUrls = []; // public links to bank or card statements (PDF or image)\nconst format = 'xero'; // 'xero' or 'qbo'\nconst maxChargeUsd = 1; // hard cost cap for each Actor run\n\nconst jobs = [\n  {\n    actor: 'neatline~invoice-receipt-accounting-extractor',\n    input: { documentUrls: invoiceUrls, aiExtraction: true, maxAiDocuments: 10, exportFormats: [format] },\n  },\n  {\n    actor: 'neatline~bank-statement-csv-normalizer',\n    input: { documentUrls: statementUrls, aiExtraction: true, maxAiDocuments: 10, exportFormats: [format], exportOnlyReconciled: true },\n  },\n];\nreturn jobs.filter((job) => job.input.documentUrls.length).map((job) => ({ json: { ...job, maxChargeUsd } }));"
+      },
+      "id": "ead140c7-6593-54cb-a524-f4f7b83ba9e1",
+      "name": "Configure jobs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://api.apify.com/v2/actors/{{ $json.actor }}/runs",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "method": "POST",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "waitForFinish",
+              "value": "60"
+            },
+            {
+              "name": "maxTotalChargeUsd",
+              "value": "={{ $json.maxChargeUsd }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.input) }}",
+        "options": {}
+      },
+      "id": "bd07953f-7f66-529b-9f75-c45eb6908665",
+      "name": "Start Actor run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://api.apify.com/v2/actor-runs/{{ $json.data.id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "waitForFinish",
+              "value": "60"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "dea4b324-097b-50eb-972b-20d16ac732c5",
+      "name": "Get run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6cef7059-5a60-5a9e-80c0-c07d539d543a",
+              "leftValue": "={{ ['READY','RUNNING','TIMING-OUT','ABORTING'].includes($json.data.status) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "6d6c4532-d6ed-5c83-bbb7-bedab4fa1cd5",
+      "name": "Still running?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map((item, i) => {\n  const run = item.json.data;\n  if (run.status !== 'SUCCEEDED') throw new Error(`Actor run ${run.id} ended as ${run.status}. Open it in Apify Console for the log.`);\n  return { json: run, pairedItem: { item: i } };\n});"
+      },
+      "id": "1ee73195-e398-5eac-832e-8727cc34ccfd",
+      "name": "Require success",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://api.apify.com/v2/key-value-stores/{{ $json.defaultKeyValueStoreId }}/records/RUN_SUMMARY",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "id": "a4b9b995-b5a8-55d6-bb60-e2541011bc9b",
+      "name": "Get run summary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// RUN_SUMMARY lists the CSV only when at least one row passed the math check.\nconst run = $('Require success').item.json;\nconst file = Object.values($json.exports ?? {})[0];\nreturn { json: { storeId: run.defaultKeyValueStoreId, csvKey: file?.key ?? null, summary: $json } };"
+      },
+      "id": "3cb1b32e-dbc8-5fab-a8b9-00b0a922905e",
+      "name": "Pick CSV",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "2b6a5c74-ca9d-5f45-b2d7-df3d75a93584",
+              "leftValue": "={{ !!$json.csvKey }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b29bce76-ddff-59d5-97a6-727d3058fb97",
+      "name": "CSV written?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1760,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://api.apify.com/v2/key-value-stores/{{ $json.storeId }}/records/{{ $json.csvKey }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "id": "74331b7c-635c-59d4-92ec-354aca927c61",
+      "name": "Download CSV",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1980,
+        100
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "8a8d1876-f2fd-5434-ba39-a196e21b4a1c",
+      "name": "No verified rows",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1980,
+        320
+      ]
+    }
+  ],
+  "connections": {
+    "Run manually": {
+      "main": [
+        [
+          {
+            "node": "Configure jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configure jobs": {
+      "main": [
+        [
+          {
+            "node": "Start Actor run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start Actor run": {
+      "main": [
+        [
+          {
+            "node": "Get run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get run": {
+      "main": [
+        [
+          {
+            "node": "Still running?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Still running?": {
+      "main": [
+        [
+          {
+            "node": "Get run",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Require success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Require success": {
+      "main": [
+        [
+          {
+            "node": "Get run summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get run summary": {
+      "main": [
+        [
+          {
+            "node": "Pick CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick CSV": {
+      "main": [
+        [
+          {
+            "node": "CSV written?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CSV written?": {
+      "main": [
+        [
+          {
+            "node": "Download CSV",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No verified rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
